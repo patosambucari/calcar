@@ -46,6 +46,11 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bord
 #bloquear{flex:1 1 100%;font-size:17px}
 
 /* Bloqueo */
+#candado{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:55;width:52px;height:52px;min-height:0;padding:0;border-radius:50%;background:#ffffffb0;border:1px solid #ccc;font-size:22px;opacity:.55;touch-action:none}
+#puzzle{position:fixed;inset:0;z-index:65;background:#ffffffd9;touch-action:none}
+#puzzle p{margin:0;padding:24px 16px;text-align:center;font-size:18px}
+.num{position:absolute;width:72px;height:72px;border-radius:50%;background:var(--acc);color:#fff;font:700 30px/72px system-ui,sans-serif;text-align:center;user-select:none}
+.num.ok{background:#1a9d4b}
 #escudo{position:fixed;inset:0;z-index:50;touch-action:none;background:transparent}
 #aviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:#111d;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;text-align:center;pointer-events:none;transition:opacity .6s;max-width:90vw}
 #progreso{position:fixed;left:0;top:0;height:6px;background:var(--acc);z-index:70;width:0}
@@ -110,6 +115,8 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;bord
 <div id="escudo" class="hide" aria-hidden="true"></div>
 <div id="aviso" class="hide"></div>
 <div id="progreso"></div>
+<button id="candado" class="hide" aria-label="Desbloquear">🔒</button>
+<div id="puzzle" class="hide"><p>Tocá <b>1 → 2 → 3</b> para desbloquear</p></div>
 
 <script>
 {
@@ -331,8 +338,8 @@ const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 mesa.addEventListener('wheel', e => { e.preventDefault(); v.s *= e.deltaY < 0 ? 1.08 : 0.92; pintar(); }, { passive: false });
 
 // ---------- Bloqueo ----------
-const escudo = $('#escudo'), prog = $('#progreso');
-let bloqueado = false, wake = null, toques = new Map(), timer = null, t0 = 0, raf = 0;
+const escudo = $('#escudo'), prog = $('#progreso'), candado = $('#candado'), puzzle = $('#puzzle');
+let bloqueado = false, wake = null, sig = 1, pzT = null, pzRaf = 0;
 
 async function pedirWake() {
   try { if ('wakeLock' in navigator) { wake = await navigator.wakeLock.request('screen'); } } catch (e) { wake = null; }
@@ -345,39 +352,61 @@ $('#bloquear').onclick = async () => {
   await pedirWake();
   bloqueado = true;
   $('#barra').classList.add('hide');
-  escudo.classList.remove('hide');
-  aviso((wake ? 'Pantalla bloqueada y siempre encendida.' : 'Bloqueada. Este navegador no permite mantener la pantalla encendida: subí el tiempo de apagado.') + '<br>Para desbloquear: mantené <b>dos dedos</b> apoyados 2 segundos.', 4500);
+  escudo.classList.remove('hide'); candado.classList.remove('hide');
+  aviso((wake ? 'Pantalla bloqueada y siempre encendida.' : 'Bloqueada. Este navegador no permite mantener la pantalla encendida: subí el tiempo de apagado.') + '<br>Para desbloquear: tocá el 🔒 de la esquina y después <b>1 → 2 → 3</b>.', 5000);
 };
 
 function desbloquear() {
-  bloqueado = false;
-  escudo.classList.add('hide'); $('#barra').classList.remove('hide');
+  bloqueado = false; cerrarPuzzle();
+  escudo.classList.add('hide'); candado.classList.add('hide'); $('#barra').classList.remove('hide');
   try { wake && wake.release(); } catch (e) {} wake = null;
   try { screen.orientation.unlock(); } catch (e) {}
   try { document.fullscreenElement && document.exitFullscreen(); } catch (e) {}
   aviso('Desbloqueado', 1200);
 }
 
-// El escudo traga todo. Solo 2 dedos quietos durante 2 s desbloquean (el lápiz es un solo punto).
-['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(t => escudo.addEventListener(t, e => {
-  e.preventDefault();
-  if (e.touches.length >= 2) { if (!timer) empezar(); } else cancelar();
-}, { passive: false }));
-['pointerdown', 'pointermove', 'pointerup', 'click', 'contextmenu', 'wheel', 'dblclick'].forEach(t => escudo.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); }, { passive: false }));
-// En compu: mantener Escape no sirve en pantalla completa, así que doble tecla U
+// El escudo traga todos los toques (mano, lápiz, palma).
+const tragar = e => { e.preventDefault(); e.stopPropagation(); };
+['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove', 'pointerup', 'click', 'contextmenu', 'wheel', 'dblclick']
+  .forEach(t => [escudo, puzzle].forEach(el => el.addEventListener(t, tragar, { passive: false })));
+
+// Paso 1: el candado muestra el desafío. Paso 2: tocar 1, 2, 3 en orden (en lugares al azar) antes de 6 s.
+candado.addEventListener('pointerdown', e => { tragar(e); abrirPuzzle(); }, { passive: false });
+candado.addEventListener('touchstart', tragar, { passive: false });
+
+function abrirPuzzle() {
+  cerrarPuzzle(); sig = 1;
+  const W = innerWidth, H = innerHeight, cols = 3, filas = 4;
+  const celdas = [...Array(cols * filas).keys()].sort(() => Math.random() - 0.5).slice(0, 3);
+  puzzle.querySelectorAll('.num').forEach(n => n.remove());
+  celdas.forEach((c, i) => {
+    const b = document.createElement('div');
+    b.className = 'num'; b.textContent = i + 1;
+    const cw = W / cols, ch = (H - 80) / filas;
+    b.style.left = ((c % cols) * cw + cw / 2 - 36 + (Math.random() - 0.5) * (cw - 90)) + 'px';
+    b.style.top = (80 + Math.floor(c / cols) * ch + ch / 2 - 36 + (Math.random() - 0.5) * (ch - 90)) + 'px';
+    b.addEventListener('pointerdown', ev => {
+      tragar(ev);
+      if (+b.textContent === sig) { b.classList.add('ok'); sig++; if (sig > 3) desbloquear(); }
+      else { cerrarPuzzle(); aviso('Orden incorrecto, sigue bloqueado', 1500); }
+    }, { passive: false });
+    b.addEventListener('touchstart', tragar, { passive: false });
+    puzzle.append(b);
+  });
+  puzzle.classList.remove('hide');
+  const t0 = performance.now();
+  const paso = () => { prog.style.width = Math.max(0, 100 - (performance.now() - t0) / 60) + '%'; pzRaf = requestAnimationFrame(paso); };
+  paso();
+  pzT = setTimeout(cerrarPuzzle, 6000);
+}
+function cerrarPuzzle() { clearTimeout(pzT); cancelAnimationFrame(pzRaf); prog.style.width = 0; puzzle.classList.add('hide'); }
+
+// En compu: tocar U dos veces
 let ultU = 0;
 addEventListener('keydown', e => { if (!bloqueado) return; e.preventDefault(); if (e.key.toLowerCase() === 'u') { if (Date.now() - ultU < 500) desbloquear(); ultU = Date.now(); } });
 
-function empezar() {
-  t0 = performance.now();
-  timer = setTimeout(() => { cancelar(); desbloquear(); }, 2000);
-  const paso = () => { prog.style.width = Math.min(100, (performance.now() - t0) / 20) + '%'; raf = requestAnimationFrame(paso); };
-  paso();
-}
-function cancelar() { clearTimeout(timer); timer = null; cancelAnimationFrame(raf); prog.style.width = 0; }
-
 // Si sale de pantalla completa (botón atrás), sigue bloqueado igual
-document.addEventListener('fullscreenchange', () => { if (bloqueado && !document.fullscreenElement) aviso('Sigue bloqueado. Dos dedos 2 s para desbloquear.', 2500); });
+document.addEventListener('fullscreenchange', () => { if (bloqueado && !document.fullscreenElement) aviso('Sigue bloqueado. Tocá el 🔒 y después 1 → 2 → 3.', 2500); });
 
 let avT;
 function aviso(html, ms) { const a = $('#aviso'); a.innerHTML = html; a.classList.remove('hide'); a.style.opacity = 1; clearTimeout(avT); avT = setTimeout(() => { a.style.opacity = 0; setTimeout(() => a.classList.add('hide'), 600); }, ms); }

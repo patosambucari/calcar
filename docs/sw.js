@@ -1,4 +1,4 @@
-const C = 'calcar-v2', A = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg'];
+const C = 'calcar-v3', A = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(A))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C && x !== 'calcar-compartido').map(x => caches.delete(x))))); self.clients.claim(); });
 

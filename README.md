@@ -7,7 +7,11 @@ App web (PWA) para calcar dibujos con el celular o la tablet:
 3. **Bloquear y calcar**: pantalla completa, pantalla siempre encendida (Wake Lock) y todos los toques bloqueados.
 4. Para desbloquear: **dos dedos apoyados 2 segundos** (el lápiz sobre el papel no lo dispara). En compu: tocar `U` dos veces.
 
-## Deploy (Cloudflare Workers, solo assets estáticos)
+## Deploy
+
+**GitHub Pages:** Settings → Pages → Deploy from a branch → `main` / `/docs`.
+
+**Alternativa Cloudflare Workers (solo assets estáticos):**
 
 ```bash
 npx wrangler deploy

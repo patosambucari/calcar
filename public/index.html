@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Calcar</title>
+<style>
+:root{--ink:#111;--muted:#666;--line:#e3e3e3;--acc:#1240e0;--bg:#fff}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:#fff;border-radius:10px;color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hide{display:none!important}
+
+/* Pantalla de búsqueda */
+#buscar{max-width:1000px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 16px 40px}
+h1{font-size:28px;margin:8px 0 4px}
+.sub{color:var(--muted);margin:0 0 16px}
+form{display:flex;gap:8px}
+form input{flex:1;height:48px;padding:0 14px;border:1px solid #bbb;border-radius:10px;font-size:16px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{min-height:36px;border-radius:99px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.otros{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+#estado{color:var(--muted);min-height:24px;margin:8px 0}
+#grilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+#grilla button{padding:0;height:auto;aspect-ratio:1;overflow:hidden;background:#fafafa;display:block;position:relative}
+#grilla img{width:100%;height:100%;object-fit:contain;display:block}
+#grilla small{position:absolute;left:0;right:0;bottom:0;background:#fffd;font-size:11px;padding:2px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#mas{margin:16px auto;display:block}
+
+/* Pantalla de calcado */
+#mesa{position:fixed;inset:0;background:#fff;overflow:hidden;touch-action:none}
+#lienzo{position:absolute;left:50%;top:50%;transform-origin:center;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#barra{position:absolute;left:0;right:0;bottom:0;padding:10px 10px max(10px,env(safe-area-inset-bottom));background:#fffffff2;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.fila{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fila label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px;flex:1 1 140px}
+.fila input[type=range]{flex:1;height:32px}
+#bloquear{flex:1 1 100%;font-size:17px}
+
+/* Bloqueo */
+#escudo{position:fixed;inset:0;z-index:50;touch-action:none;background:transparent}
+#aviso{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;background:#111d;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;text-align:center;pointer-events:none;transition:opacity .6s;max-width:90vw}
+#progreso{position:fixed;left:0;top:0;height:6px;background:var(--acc);z-index:70;width:0}
+@media (prefers-reduced-motion:reduce){#aviso{transition:none}}
+</style>
+</head>
+<body>
+
+<main id="buscar">
+  <h1>Calcar</h1>
+  <p class="sub">Buscá un dibujo, acomodalo, bloqueá la pantalla y calcá.</p>
+  <form id="f">
+    <input id="q" type="search" placeholder="Ej: gato, dinosaurio, mandala…" autocomplete="off" aria-label="Qué dibujo buscás">
+    <button class="pri" type="submit">Buscar</button>
+  </form>
+  <div class="opts" role="group" aria-label="Tipo de dibujo">
+    <button type="button" class="chip" data-t="coloring page" aria-pressed="true">Para colorear</button>
+    <button type="button" class="chip" data-t="line art" aria-pressed="false">Line art</button>
+    <button type="button" class="chip" data-t="outline drawing" aria-pressed="false">Contorno</button>
+    <button type="button" class="chip" data-t="" aria-pressed="false">Cualquier imagen</button>
+  </div>
+  <div class="otros">
+    <button type="button" id="galeria">Abrir de la galería</button>
+    <button type="button" id="pegarUrl">Pegar enlace de imagen</button>
+    <input id="archivo" type="file" accept="image/*" class="hide">
+  </div>
+  <div id="urlBox" class="hide" style="margin-bottom:16px">
+    <form id="fu"><input id="u" type="url" placeholder="https://…/dibujo.png" aria-label="Enlace de la imagen"><button class="pri">Abrir</button></form>
+  </div>
+  <div id="estado" aria-live="polite">Tip: buscar en inglés da muchos más resultados (cat, horse, flower…).</div>
+  <div id="grilla"></div>
+  <button id="mas" class="hide">Cargar más</button>
+</main>
+
+<section id="mesa" class="hide" aria-label="Mesa de calcado">
+  <img id="lienzo" alt="Dibujo para calcar" draggable="false">
+  <div id="barra">
+    <div class="fila">
+      <button id="volver" aria-label="Volver a buscar">← Buscar</button>
+      <button id="rot">Girar 90°</button>
+      <button id="esp">Espejar</button>
+      <button id="inv">Invertir</button>
+      <button id="ajustar">Centrar</button>
+    </div>
+    <div class="fila">
+      <label>Líneas <input id="contraste" type="range" min="1" max="6" step="0.25" value="1"></label>
+      <label>Claridad <input id="opac" type="range" min="0.15" max="1" step="0.05" value="1"></label>
+    </div>
+    <div class="fila"><button id="bloquear" class="pri">🔒 Bloquear y calcar</button></div>
+  </div>
+</section>
+
+<div id="escudo" class="hide" aria-hidden="true"></div>
+<div id="aviso" class="hide"></div>
+<div id="progreso"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const est = $('#estado'), grilla = $('#grilla'), mas = $('#mas');
+let tipo = 'coloring page', consulta = '', pagina = 1, fuente = 'openverse', cargando = false;
+
+// ---------- Búsqueda ----------
+document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b));
+  tipo = b.dataset.t;
+  if ($('#q').value.trim()) buscar(true);
+});
+$('#f').onsubmit = e => { e.preventDefault(); buscar(true); };
+mas.onclick = () => buscar(false);
+
+async function buscar(nueva) {
+  const q = $('#q').value.trim();
+  if (!q || cargando) return;
+  if (nueva) { consulta = (q + ' ' + tipo).trim(); pagina = 1; fuente = 'openverse'; grilla.textContent = ''; }
+  cargando = true; mas.classList.add('hide');
+  est.textContent = 'Buscando…';
+  try {
+    let items = [];
+    if (fuente === 'openverse') {
+      try { items = await openverse(consulta, pagina); } catch (e) { fuente = 'commons'; pagina = 1; }
+      if (fuente === 'openverse' && items.length === 0 && pagina === 1) fuente = 'commons';
+    }
+    if (fuente === 'commons') items = await commons(consulta, pagina);
+    items.forEach(agregar);
+    pagina++;
+    const n = grilla.children.length;
+    est.textContent = n ? `${n} resultados. Tocá uno para calcarlo.` : 'No encontré nada. Probá otra palabra (en inglés suele andar mejor).';
+    if (items.length) mas.classList.remove('hide');
+  } catch (e) {
+    est.textContent = 'No pude buscar (¿sin conexión?). Podés abrir una imagen de la galería.';
+  }
+  cargando = false;
+}
+
+async function openverse(q, p) {
+  const u = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page=${p}&page_size=30&mature=false`;
+  const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+  const d = await r.json();
+  return (d.results || []).map(x => ({ thumb: x.thumbnail || x.url, full: x.url, titulo: x.title || '', autor: x.creator || '', lic: (x.license || '').toUpperCase() }));
+}
+
+async function commons(q, p) {
+  const off = (p - 1) * 30;
+  const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=30&gsroffset=${off}&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap|drawing')}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600`;
+  const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+  const d = await r.json();
+  return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).map(x => {
+    const i = x.imageinfo?.[0] || {};
+    return { thumb: i.thumburl || i.url, full: i.thumburl || i.url, titulo: x.title.replace(/^File:/, ''), autor: '', lic: 'Wikimedia Commons' };
+  }).filter(x => x.thumb);
+}
+
+function agregar(it) {
+  const b = document.createElement('button');
+  const img = document.createElement('img');
+  img.loading = 'lazy'; img.alt = it.titulo; img.src = it.thumb;
+  img.onerror = () => b.remove();
+  const s = document.createElement('small'); s.textContent = it.titulo;
+  b.append(img, s);
+  b.onclick = () => abrir(it.full, it.thumb);
+  grilla.append(b);
+}
+
+// ---------- Otras fuentes ----------
+$('#galeria').onclick = () => $('#archivo').click();
+$('#archivo').onchange = e => { const f = e.target.files[0]; if (f) abrir(URL.createObjectURL(f)); e.target.value = ''; };
+$('#pegarUrl').onclick = () => { $('#urlBox').classList.toggle('hide'); $('#u').focus(); };
+$('#fu').onsubmit = e => { e.preventDefault(); const v = $('#u').value.trim(); if (v) abrir(v); };
+
+// ---------- Mesa de calcado ----------
+const img = $('#lienzo'), mesa = $('#mesa');
+let v = { x: 0, y: 0, s: 1, r: 0, esp: false, inv: false, c: 1, o: 1 };
+
+function abrir(src, respaldo) {
+  img.onerror = () => { if (respaldo && img.src !== respaldo) img.src = respaldo; else aviso('No se pudo cargar esa imagen', 2500); };
+  img.onload = () => { centrar(); };
+  img.src = src;
+  $('#buscar').classList.add('hide'); mesa.classList.remove('hide');
+  try { history.pushState({ mesa: 1 }, ''); } catch (e) {}
+}
+function cerrarMesa() { mesa.classList.add('hide'); $('#buscar').classList.remove('hide'); }
+$('#volver').onclick = () => { cerrarMesa(); try { history.back(); } catch (e) {} };
+addEventListener('popstate', () => { if (!bloqueado) cerrarMesa(); });
+
+function centrar() {
+  const W = innerWidth, H = innerHeight - $('#barra').offsetHeight;
+  const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+  const rot = v.r % 180 !== 0;
+  const w = rot ? ih : iw, h = rot ? iw : ih;
+  v.s = Math.min(W / w, H / h) * 0.96;
+  v.x = 0; v.y = -$('#barra').offsetHeight / 2;
+  pintar();
+}
+function pintar() {
+  img.style.transform = `translate(-50%,-50%) translate(${v.x}px,${v.y}px) rotate(${v.r}deg) scale(${v.esp ? -v.s : v.s},${v.s})`;
+  img.style.filter = `grayscale(1) contrast(${v.c})${v.inv ? ' invert(1)' : ''}`;
+  img.style.opacity = v.o;
+}
+$('#rot').onclick = () => { v.r = (v.r + 90) % 360; centrar(); };
+$('#esp').onclick = () => { v.esp = !v.esp; pintar(); };
+$('#inv').onclick = () => { v.inv = !v.inv; pintar(); };
+$('#ajustar').onclick = centrar;
+$('#contraste').oninput = e => { v.c = +e.target.value; pintar(); };
+$('#opac').oninput = e => { v.o = +e.target.value; pintar(); };
+addEventListener('resize', () => { if (!mesa.classList.contains('hide') && !bloqueado) centrar(); });
+
+// Arrastrar con un dedo, pellizcar y girar con dos
+const ptrs = new Map(); let ini = null;
+mesa.addEventListener('pointerdown', e => {
+  if (e.target.closest('#barra')) return;
+  mesa.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); ini = snap();
+});
+mesa.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId) || !ini) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = [...ptrs.values()];
+  if (p.length === 1 && ini.p.length === 1) {
+    v.x = ini.v.x + p[0].x - ini.p[0].x; v.y = ini.v.y + p[0].y - ini.p[0].y;
+  } else if (p.length >= 2 && ini.p.length >= 2) {
+    const d0 = dist(ini.p[0], ini.p[1]), d1 = dist(p[0], p[1]);
+    const a0 = ang(ini.p[0], ini.p[1]), a1 = ang(p[0], p[1]);
+    const m0 = mid(ini.p[0], ini.p[1]), m1 = mid(p[0], p[1]);
+    v.s = Math.max(0.05, ini.v.s * d1 / d0);
+    v.r = ini.v.r + (a1 - a0);
+    v.x = ini.v.x + m1.x - m0.x; v.y = ini.v.y + m1.y - m0.y;
+  }
+  pintar();
+});
+const fin = e => { ptrs.delete(e.pointerId); ini = ptrs.size ? snap() : null; };
+mesa.addEventListener('pointerup', fin); mesa.addEventListener('pointercancel', fin);
+function snap() { return { v: { ...v }, p: [...ptrs.values()].map(q => ({ ...q })) }; }
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const ang = (a, b) => Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+// Rueda del mouse (compu) para zoom
+mesa.addEventListener('wheel', e => { e.preventDefault(); v.s *= e.deltaY < 0 ? 1.08 : 0.92; pintar(); }, { passive: false });
+
+// ---------- Bloqueo ----------
+const escudo = $('#escudo'), prog = $('#progreso');
+let bloqueado = false, wake = null, toques = new Map(), timer = null, t0 = 0, raf = 0;
+
+async function pedirWake() {
+  try { if ('wakeLock' in navigator) { wake = await navigator.wakeLock.request('screen'); } } catch (e) { wake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (bloqueado && document.visibilityState === 'visible') pedirWake(); });
+
+$('#bloquear').onclick = async () => {
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+  try { await screen.orientation.lock(screen.orientation.type); } catch (e) {}
+  await pedirWake();
+  bloqueado = true;
+  $('#barra').classList.add('hide');
+  escudo.classList.remove('hide');
+  aviso((wake ? 'Pantalla bloqueada y siempre encendida.' : 'Bloqueada. Este navegador no permite mantener la pantalla encendida: subí el tiempo de apagado.') + '<br>Para desbloquear: mantené <b>dos dedos</b> apoyados 2 segundos.', 4500);
+};
+
+function desbloquear() {
+  bloqueado = false;
+  escudo.classList.add('hide'); $('#barra').classList.remove('hide');
+  try { wake && wake.release(); } catch (e) {} wake = null;
+  try { screen.orientation.unlock(); } catch (e) {}
+  try { document.fullscreenElement && document.exitFullscreen(); } catch (e) {}
+  aviso('Desbloqueado', 1200);
+}
+
+// El escudo traga todo. Solo 2 dedos quietos durante 2 s desbloquean (el lápiz es un solo punto).
+['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(t => escudo.addEventListener(t, e => {
+  e.preventDefault();
+  if (e.touches.length >= 2) { if (!timer) empezar(); } else cancelar();
+}, { passive: false }));
+['pointerdown', 'pointermove', 'pointerup', 'click', 'contextmenu', 'wheel', 'dblclick'].forEach(t => escudo.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); }, { passive: false }));
+// En compu: mantener Escape no sirve en pantalla completa, así que doble tecla U
+let ultU = 0;
+addEventListener('keydown', e => { if (!bloqueado) return; e.preventDefault(); if (e.key.toLowerCase() === 'u') { if (Date.now() - ultU < 500) desbloquear(); ultU = Date.now(); } });
+
+function empezar() {
+  t0 = performance.now();
+  timer = setTimeout(() => { cancelar(); desbloquear(); }, 2000);
+  const paso = () => { prog.style.width = Math.min(100, (performance.now() - t0) / 20) + '%'; raf = requestAnimationFrame(paso); };
+  paso();
+}
+function cancelar() { clearTimeout(timer); timer = null; cancelAnimationFrame(raf); prog.style.width = 0; }
+
+// Si sale de pantalla completa (botón atrás), sigue bloqueado igual
+document.addEventListener('fullscreenchange', () => { if (bloqueado && !document.fullscreenElement) aviso('Sigue bloqueado. Dos dedos 2 s para desbloquear.', 2500); });
+
+let avT;
+function aviso(html, ms) { const a = $('#aviso'); a.innerHTML = html; a.classList.remove('hide'); a.style.opacity = 1; clearTimeout(avT); avT = setTimeout(() => { a.style.opacity = 0; setTimeout(() => a.classList.add('hide'), 600); }, ms); }
+
+// PWA
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

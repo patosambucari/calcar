@@ -27,6 +27,8 @@ form input{flex:1;height:48px;padding:0 14px;border:1px solid #bbb;border-radius
 .chip{min-height:36px;border-radius:99px;font-size:14px}
 .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .otros{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+a.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--ink);color:#fff;text-decoration:none;font-weight:600}
+.ayuda{margin:0 0 14px;color:var(--muted);font-size:14px}.ayuda summary{cursor:pointer;min-height:32px}.ayuda ol{margin:6px 0;padding-left:20px}
 #estado{color:var(--muted);min-height:24px;margin:8px 0}
 #grilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 #grilla button{padding:0;height:auto;aspect-ratio:1;overflow:hidden;background:#fafafa;display:block;position:relative}
@@ -66,12 +68,21 @@ form input{flex:1;height:48px;padding:0 14px;border:1px solid #bbb;border-radius
     <button type="button" class="chip" data-t="" aria-pressed="false">Cualquier imagen</button>
   </div>
   <div class="otros">
+    <a id="google" class="btn" href="https://www.google.com/search?tbm=isch&amp;tbs=itp:lineart&amp;q=dibujo+para+colorear" target="_blank" rel="noopener">Buscar en Google Imágenes ↗</a>
+    <button type="button" id="pegar">📋 Pegar imagen o enlace</button>
     <button type="button" id="galeria">Abrir de la galería</button>
-    <button type="button" id="pegarUrl">Pegar enlace de imagen</button>
     <input id="archivo" type="file" accept="image/*" class="hide">
   </div>
+  <details class="ayuda">
+    <summary>¿Cómo traigo una imagen de Google?</summary>
+    <ol>
+      <li>Tocá <b>Buscar en Google Imágenes</b> (usa lo que escribiste arriba y filtra dibujos de líneas).</li>
+      <li>Abrí la imagen que te guste y mantené el dedo apretado sobre ella.</li>
+      <li><b>Opción A:</b> “Compartir imagen” → elegí <b>Calcar</b> (con la app instalada).<br><b>Opción B:</b> “Copiar imagen” o “Copiar dirección de imagen”, volvé acá y tocá <b>Pegar imagen o enlace</b>.</li>
+    </ol>
+  </details>
   <div id="urlBox" class="hide" style="margin-bottom:16px">
-    <form id="fu"><input id="u" type="url" placeholder="https://…/dibujo.png" aria-label="Enlace de la imagen"><button class="pri">Abrir</button></form>
+    <form id="fu"><input id="u" type="url" placeholder="Pegá acá el enlace de la imagen" aria-label="Enlace de la imagen"><button class="pri">Abrir</button></form>
   </div>
   <div id="estado" aria-live="polite">Tip: buscar en inglés da muchos más resultados (cat, horse, flower…).</div>
   <div id="grilla"></div>
@@ -113,6 +124,8 @@ document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
   if ($('#q').value.trim()) buscar(true);
 });
 $('#f').onsubmit = e => { e.preventDefault(); buscar(true); };
+const linkGoogle = () => { const q = $('#q').value.trim(); $('#google').href = 'https://www.google.com/search?tbm=isch&tbs=itp:lineart&q=' + encodeURIComponent((q ? q + ' ' : '') + 'dibujo para colorear'); };
+$('#q').addEventListener('input', linkGoogle);
 mas.onclick = () => buscar(false);
 
 async function buscar(nueva) {
@@ -171,17 +184,91 @@ function agregar(it) {
 // ---------- Otras fuentes ----------
 $('#galeria').onclick = () => $('#archivo').click();
 $('#archivo').onchange = e => { const f = e.target.files[0]; if (f) abrir(URL.createObjectURL(f)); e.target.value = ''; };
-$('#pegarUrl').onclick = () => { $('#urlBox').classList.toggle('hide'); $('#u').focus(); };
-$('#fu').onsubmit = e => { e.preventDefault(); const v = $('#u').value.trim(); if (v) abrir(v); };
+$('#fu').onsubmit = e => { e.preventDefault(); const v = $('#u').value.trim(); if (v) abrirEnlace(v); };
+
+// Pegar: primero intenta una imagen copiada, después un enlace
+$('#pegar').onclick = async () => {
+  try {
+    if (navigator.clipboard?.read) {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const t = it.types.find(x => x.startsWith('image/'));
+        if (t) { abrir(URL.createObjectURL(await it.getType(t))); return; }
+      }
+    }
+  } catch (e) {}
+  try {
+    const txt = (await navigator.clipboard.readText()).trim();
+    if (txt) { abrirEnlace(txt); return; }
+  } catch (e) {}
+  $('#urlBox').classList.remove('hide'); $('#u').focus();
+  est.textContent = 'No pude leer el portapapeles: pegá el enlace en el cuadro (mantener apretado → Pegar).';
+};
+// Ctrl+V / pegar en cualquier lado
+addEventListener('paste', e => {
+  if (!mesa.classList.contains('hide')) return;
+  const f = [...(e.clipboardData?.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); abrir(URL.createObjectURL(f)); return; }
+  if (e.target === $('#q') || e.target === $('#u')) return;
+  const t = e.clipboardData?.getData('text').trim();
+  if (t && /^https?:|^data:image/.test(t)) { e.preventDefault(); abrirEnlace(t); }
+});
+
+// Saca el enlace real de la imagen de links de Google/Bing/etc.
+function limpiarEnlace(t) {
+  const m = t.match(/(https?:\/\/|data:image\/)\S+/); if (!m) return null;
+  let u = m[0];
+  if (u.startsWith('data:')) return u;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const x = new URL(u);
+      const k = ['imgurl', 'mediaurl', 'image_url', 'img_url', 'url', 'u'].find(k => /^https?:/.test(x.searchParams.get(k) || ''));
+      if (!k || (x.hostname.endsWith('weserv.nl'))) break;
+      u = x.searchParams.get(k);
+    } catch (e) { break; }
+  }
+  return u;
+}
+function abrirEnlace(t) {
+  const u = limpiarEnlace(t);
+  if (!u) { aviso('Eso no parece un enlace', 2500); return; }
+  $('#u').value = u;
+  abrir(u);
+}
+
+// Recibir imágenes compartidas desde otras apps (Compartir → Calcar)
+(async () => {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('compartido')) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const c = await caches.open('calcar-compartido');
+    const r = await c.match('imagen');
+    if (r) { abrir(URL.createObjectURL(await r.blob())); await c.delete('imagen'); return; }
+    const t = await c.match('texto');
+    if (t) { abrirEnlace(await t.text()); await c.delete('texto'); }
+  } catch (e) {}
+})();
 
 // ---------- Mesa de calcado ----------
 const img = $('#lienzo'), mesa = $('#mesa');
 let v = { x: 0, y: 0, s: 1, r: 0, esp: false, inv: false, c: 1, o: 1 };
 
+const proxy = u => 'https://images.weserv.nl/?url=' + encodeURIComponent(u);
 function abrir(src, respaldo) {
-  img.onerror = () => { if (respaldo && img.src !== respaldo) img.src = respaldo; else aviso('No se pudo cargar esa imagen', 2500); };
+  const intentos = [src];
+  if (/^https?:/.test(src)) intentos.push(proxy(src));
+  if (respaldo && respaldo !== src) intentos.push(respaldo);
+  let i = 0;
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => {
+    i++;
+    if (i < intentos.length) { img.src = intentos[i]; return; }
+    cerrarMesa(); $('#urlBox').classList.remove('hide');
+    est.textContent = 'No se pudo abrir. Seguramente es el enlace de una página y no de la imagen: en Google abrí la imagen, mantené apretado y elegí “Copiar dirección de imagen” o “Copiar imagen”.';
+  };
   img.onload = () => { centrar(); };
-  img.src = src;
+  img.src = intentos[0];
   $('#buscar').classList.add('hide'); mesa.classList.remove('hide');
   try { history.pushState({ mesa: 1 }, ''); } catch (e) {}
 }

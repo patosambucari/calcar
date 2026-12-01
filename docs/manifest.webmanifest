@@ -2,8 +2,20 @@
   "name": "Calcar",
   "short_name": "Calcar",
   "start_url": "./",
+  "scope": "./",
   "display": "fullscreen",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "share_target": {
+    "action": "./compartir",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "imagen", "accept": ["image/*"] }]
+    }
+  }
 }
